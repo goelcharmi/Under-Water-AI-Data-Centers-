@@ -1,0 +1,943 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Underwater AI Data Center</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one dark 3D viewport on the left, controls and the heat path readout in a column on the right.
+   Page chrome follows the viewer theme. The ocean viewport keeps its own fixed dark palette. */
+:root {
+  --bg: #eef3f5;
+  --surface: #ffffff;
+  --fg: #10222b;
+  --muted: #53676f;
+  --line: #cfdbe0;
+  --track: #dde7eb;
+  --accent: #0a7a8c;
+  --accent-soft: #d9eff3;
+  --ok: #177a52;
+  --warn: #a96b00;
+  --crit: #c0312c;
+  --scene-bg: #04202c;
+  --scene-fg: #e1f3f8;
+  --scene-muted: #93b4bf;
+  --scene-chip: rgba(3, 26, 36, 0.78);
+  --scene-dot: #6fd6ea;
+  --font-display: "Space Grotesk", Inter, system-ui, sans-serif;
+  --font-body: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #06161d;
+    --surface: #0b212b;
+    --fg: #e2eff3;
+    --muted: #8aa6b0;
+    --line: #1b3844;
+    --track: #143240;
+    --accent: #4cc9de;
+    --accent-soft: #103744;
+    --ok: #4cd08e;
+    --warn: #efb955;
+    --crit: #ff7070;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #06161d;
+  --surface: #0b212b;
+  --fg: #e2eff3;
+  --muted: #8aa6b0;
+  --line: #1b3844;
+  --track: #143240;
+  --accent: #4cc9de;
+  --accent-soft: #103744;
+  --ok: #4cd08e;
+  --warn: #efb955;
+  --crit: #ff7070;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  padding-block: 20px 36px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1320px; margin: 0 auto; }
+h1 {
+  font: 600 clamp(26px, 4.2vw, 40px)/1.08 var(--font-display);
+  letter-spacing: -0.02em;
+  margin: 0;
+  text-wrap: balance;
+}
+.sub { max-width: 70ch; color: var(--muted); margin: 8px 0 20px; }
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1000px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+.stagecol { display: grid; gap: 10px; min-width: 0; }
+.stage {
+  position: relative;
+  height: clamp(380px, 72vh, 740px);
+  background: var(--scene-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+@media (max-width: 1000px) { .stage { height: clamp(340px, 64vh, 560px); } }
+.stage canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+.stage canvas:active { cursor: grabbing; }
+.stage canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+.lbl {
+  position: absolute; left: 0; top: 0;
+  font: 500 11px/1.2 var(--font-body);
+  color: var(--scene-fg);
+  background: var(--scene-chip);
+  padding: 3px 7px;
+  border-radius: 3px;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform;
+}
+.lbl::before {
+  content: ""; position: absolute; left: -9px; top: 50%;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--scene-dot); transform: translateY(-50%);
+}
+@media (max-width: 560px) { .lbl { display: none; } }
+
+.legend {
+  position: absolute; left: 12px; bottom: 12px;
+  display: grid; gap: 4px; width: 168px;
+  font: 400 10.5px/1 var(--font-data);
+  color: var(--scene-muted);
+  pointer-events: none;
+}
+.legend .ramp {
+  height: 8px; border-radius: 2px;
+  background: linear-gradient(90deg, rgb(47,125,216) 0%, rgb(34,184,201) 19%, rgb(127,212,106) 38%, rgb(242,210,75) 57%, rgb(240,138,58) 76%, rgb(224,53,43) 100%);
+}
+.legend .ticks { display: flex; justify-content: space-between; }
+.legend .cap { color: var(--scene-fg); font-family: var(--font-body); font-size: 11px; }
+.hint {
+  position: absolute; right: 12px; top: 10px;
+  font: 400 11px/1.3 var(--font-body);
+  color: var(--scene-muted);
+  background: var(--scene-chip);
+  padding: 3px 8px; border-radius: 3px;
+  pointer-events: none;
+}
+.nogl {
+  position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+  padding: 24px; color: var(--scene-fg);
+}
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+button {
+  font: 500 13px/1 var(--font-body);
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 9px 13px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 18px 18px;
+  min-width: 0;
+}
+.panel section { padding-top: 16px; }
+.panel section + section { border-top: 1px solid var(--line); margin-top: 16px; }
+h2 {
+  font: 600 11px/1 var(--font-body);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+
+.ctl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 12px; }
+.ctl label { font-weight: 500; }
+.ctl output { font: 500 13px var(--font-data); font-variant-numeric: tabular-nums; }
+.ctl input[type=range] { grid-column: 1 / -1; width: 100%; margin: 4px 0 0; accent-color: var(--accent); }
+.ctl .note { grid-column: 1 / -1; color: var(--muted); font-size: 12px; font-family: var(--font-data); }
+
+.presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.presets button { padding: 8px 11px; font-size: 12.5px; }
+
+.path { list-style: none; margin: 0; padding: 0; display: grid; gap: 13px; }
+.path li { display: grid; grid-template-columns: 22px 1fr auto; column-gap: 10px; row-gap: 5px; align-items: center; }
+.step {
+  width: 22px; height: 22px; display: grid; place-items: center;
+  font: 500 11px var(--font-data); color: var(--muted);
+  border: 1px solid var(--line); border-radius: 50%;
+}
+.path .name { font-weight: 500; }
+.path .val { font: 500 14px var(--font-data); font-variant-numeric: tabular-nums; }
+.bar { grid-column: 2 / -1; height: 5px; background: var(--track); border-radius: 2px; position: relative; }
+.bar i { display: block; height: 100%; border-radius: 2px; width: 0; }
+.bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--crit); opacity: .85; }
+.limit-note { grid-column: 2 / -1; font-size: 11.5px; color: var(--muted); margin-top: -2px; }
+
+.status {
+  margin-top: 14px; padding: 9px 12px; border: 1px solid var(--line);
+  border-radius: 4px; font-weight: 500; display: flex; gap: 8px; align-items: baseline;
+}
+.status small { font-weight: 400; color: var(--muted); }
+.status.ok { border-color: var(--ok); color: var(--ok); }
+.status.warn { border-color: var(--warn); color: var(--warn); }
+.status.crit { border-color: var(--crit); color: var(--crit); }
+
+dl.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; margin: 0; }
+dl.metrics div { min-width: 0; }
+dl.metrics dt { color: var(--muted); font-size: 12px; }
+dl.metrics dd { margin: 2px 0 0; font: 500 16px var(--font-data); font-variant-numeric: tabular-nums; }
+dl.metrics dd small { font: 400 11px var(--font-body); color: var(--muted); display: block; margin-top: 1px; }
+
+.foot { color: var(--muted); font-size: 12px; max-width: 90ch; margin-top: 22px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+  <h1>Underwater AI Data Center</h1>
+  <p class="sub">3D cooling model of a sealed 8-rack capsule resting on the seabed at 36 m. Heat leaves the chips, travels through a closed water loop, and passes into the ocean through the finned hull. Change the load, the sea temperature or the current and watch the temperatures move.</p>
+
+  <main class="grid">
+    <section class="stagecol" aria-label="3D model">
+      <div class="stage" id="stage">
+        <div class="hint">Drag to orbit. Scroll or pinch to zoom.</div>
+        <div class="legend" aria-hidden="true">
+          <span class="cap">Temperature</span>
+          <div class="ramp"></div>
+          <div class="ticks"><span>5 °C</span><span>45</span><span>85</span><span>110</span></div>
+        </div>
+      </div>
+      <div class="toolbar" role="group" aria-label="View options">
+        <button type="button" id="t-cut" aria-pressed="true">Cutaway hull</button>
+        <button type="button" id="t-flow" aria-pressed="true">Seawater flow</button>
+        <button type="button" id="t-loop" aria-pressed="true">Coolant loop</button>
+        <button type="button" id="t-lbl" aria-pressed="true">Labels</button>
+        <button type="button" id="t-pause" aria-pressed="false">Pause</button>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <section>
+        <h2>Operating conditions</h2>
+        <div class="ctl">
+          <label for="s-rack">Load per rack</label><output id="o-rack" for="s-rack">60 kW</output>
+          <input id="s-rack" type="range" min="5" max="120" step="5" value="60">
+          <span class="note" id="o-total">8 racks, 480 kW total</span>
+        </div>
+        <div class="ctl">
+          <label for="s-sea">Seawater temperature</label><output id="o-sea" for="s-sea">12 °C</output>
+          <input id="s-sea" type="range" min="2" max="30" step="1" value="12">
+        </div>
+        <div class="ctl">
+          <label for="s-cur">Current speed</label><output id="o-cur" for="s-cur">0.30 m/s</output>
+          <input id="s-cur" type="range" min="0" max="1.5" step="0.05" value="0.3">
+        </div>
+        <div class="ctl">
+          <label for="s-pump">Coolant pump speed</label><output id="o-pump" for="s-pump">100 %</output>
+          <input id="s-pump" type="range" min="40" max="120" step="5" value="100">
+        </div>
+      </section>
+
+      <section>
+        <h2>Scenarios</h2>
+        <div class="presets">
+          <button type="button" data-preset="north">Cold northern sea</button>
+          <button type="button" data-preset="tropic">Warm tropical shelf</button>
+          <button type="button" data-preset="slack">Slack water, full load</button>
+          <button type="button" data-preset="reset">Reset</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Heat path</h2>
+        <ol class="path">
+          <li>
+            <span class="step">1</span><span class="name">Chip junction</span><span class="val" id="v-chip">0 °C</span>
+            <div class="bar"><i id="b-chip"></i><b style="left:70.8%"></b></div>
+            <span class="limit-note">Red mark: 85 °C throttle limit</span>
+          </li>
+          <li>
+            <span class="step">2</span><span class="name">Coolant leaving racks</span><span class="val" id="v-ret">0 °C</span>
+            <div class="bar"><i id="b-ret"></i></div>
+          </li>
+          <li>
+            <span class="step">3</span><span class="name">Fin surface on hull</span><span class="val" id="v-wall">0 °C</span>
+            <div class="bar"><i id="b-wall"></i></div>
+          </li>
+          <li>
+            <span class="step">4</span><span class="name">Coolant returning to racks</span><span class="val" id="v-sup">0 °C</span>
+            <div class="bar"><i id="b-sup"></i></div>
+          </li>
+          <li>
+            <span class="step">5</span><span class="name">Surrounding seawater</span><span class="val" id="v-sea">0 °C</span>
+            <div class="bar"><i id="b-sea"></i></div>
+          </li>
+        </ol>
+        <div class="status ok" id="status" role="status"><span id="st-main">Within limits</span><small id="st-sub"></small></div>
+      </section>
+
+      <section>
+        <h2>Capsule totals</h2>
+        <dl class="metrics">
+          <div><dt>Heat sent to ocean</dt><dd id="m-q">0 kW</dd></div>
+          <div><dt>Coolant temperature rise</dt><dd id="m-dt">0 K</dd></div>
+          <div><dt>Hull exchanger conductance</dt><dd id="m-ua">0 kW/K</dd></div>
+          <div><dt>Exchanger effectiveness</dt><dd id="m-eff">0 %</dd></div>
+          <div><dt>Cooling PUE</dt><dd id="m-pue">1.00<small>Air-cooled halls on land often run 1.4 to 1.6</small></dd></div>
+          <div><dt>Downstream ocean warming</dt><dd id="m-wake">0 mK<small>Fully mixed, in millikelvin</small></dd></div>
+        </dl>
+      </section>
+    </aside>
+  </main>
+
+  <p class="foot">Steady-state teaching model with assumed parameters: 8 racks, a 40 kW/K coolant loop at full pump speed, 110 m² of finned hull, and an outside convection coefficient of 220 + 950·√v W/m²K. Particle speeds are exaggerated so the flow is easy to follow. Real capsules differ in layout and materials.</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var clamp = function (v, a, b) { return Math.min(b, Math.max(a, v)); };
+  var stage = $('stage');
+
+  if (typeof THREE === 'undefined') {
+    stage.insertAdjacentHTML('beforeend', '<div class="nogl">The 3D library could not load. Check your connection and reload the page.</div>');
+    return;
+  }
+
+  var N_RACK = 8;
+  var state = {
+    rack: 60, sea: 12, cur: 0.3, pump: 100,
+    cut: true, flow: true, loop: true, labels: true,
+    paused: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  };
+
+  /* ---------- thermal model ---------- */
+  function model() {
+    var Q = state.rack * N_RACK;                       // kW
+    var mcp = 40 * state.pump / 100;                   // kW/K
+    var h = 220 + 950 * Math.sqrt(state.cur);          // W/m2K
+    var UA = 110 * h / 1000;                           // kW/K
+    var eff = 1 - Math.exp(-UA / mcp);
+    var Tr = state.sea + Q / (eff * mcp);
+    var Ts = Tr - Q / mcp;
+    var Tmean = (Tr + Ts) / 2;
+    var Twall = state.sea + 0.55 * (Tmean - state.sea);
+    var Tchip = Tr + 0.35 * state.rack + 6;
+    var pumpKW = 6 * Math.pow(state.pump / 100, 3);
+    var vEff = Math.max(state.cur, 0.05);
+    var wake = Q * 1000 / (1025 * 3990 * vEff * 43) * 1000; // mK
+    return { Q: Q, mcp: mcp, UA: UA, eff: eff, Tr: Tr, Ts: Ts, Twall: Twall, Tchip: Tchip,
+             dT: Q / mcp, pue: 1 + pumpKW / Q, wake: wake };
+  }
+  var M = model();
+
+  /* ---------- temperature colour ramp ---------- */
+  var STOPS = [[5,47,125,216],[25,34,184,201],[45,127,212,106],[65,242,210,75],[85,240,138,58],[110,224,53,43]];
+  function rampRGB(T) {
+    if (T <= STOPS[0][0]) return [STOPS[0][1], STOPS[0][2], STOPS[0][3]];
+    for (var i = 1; i < STOPS.length; i++) {
+      if (T <= STOPS[i][0]) {
+        var a = STOPS[i - 1], b = STOPS[i], t = (T - a[0]) / (b[0] - a[0]);
+        return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t];
+      }
+    }
+    var l = STOPS[STOPS.length - 1];
+    return [l[1], l[2], l[3]];
+  }
+  function tcol(T, c) { var r = rampRGB(T); c.setRGB(r[0] / 255, r[1] / 255, r[2] / 255); return c; }
+  function tcss(T) { var r = rampRGB(T); return 'rgb(' + Math.round(r[0]) + ',' + Math.round(r[1]) + ',' + Math.round(r[2]) + ')'; }
+
+  /* ---------- renderer, scene, camera ---------- */
+  var renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+  } catch (e) {
+    stage.insertAdjacentHTML('beforeend', '<div class="nogl">This browser could not start WebGL, so the 3D view is unavailable. The controls and readouts still work.</div>');
+  }
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
+  var target = new THREE.Vector3(0, -0.3, 0);
+  var cam = { theta: 0.65, phi: 1.2, r: 20, user: false };
+
+  var clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+  var CLIP = [clipPlane];
+
+  if (renderer) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.localClippingEnabled = true;
+    renderer.domElement.tabIndex = 0;
+    renderer.domElement.setAttribute('aria-label', '3D model of the underwater data center. Use arrow keys to orbit and plus or minus to zoom.');
+    stage.insertBefore(renderer.domElement, stage.firstChild);
+  }
+
+  scene.background = new THREE.Color(0x04202c);
+  scene.fog = new THREE.FogExp2(0x04202c, 0.026);
+  scene.add(new THREE.HemisphereLight(0x8fd8ee, 0x0b2a35, 0.85));
+  var sun = new THREE.DirectionalLight(0xd4f0ff, 0.9);
+  sun.position.set(6, 16, 8);
+  scene.add(sun);
+  var inner = new THREE.PointLight(0x9be8ff, 0.9, 12);
+  inner.position.set(0, 0.2, 0.6);
+  scene.add(inner);
+
+  /* seabed */
+  var floorY = -3.4;
+  (function () {
+    var g = new THREE.PlaneGeometry(90, 90, 60, 60);
+    g.rotateX(-Math.PI / 2);
+    var p = g.attributes.position;
+    for (var i = 0; i < p.count; i++) {
+      var x = p.getX(i), z = p.getZ(i);
+      p.setY(i, Math.sin(x * 0.35) * 0.12 + Math.cos(z * 0.28) * 0.1 + Math.sin((x + z) * 0.9) * 0.04);
+    }
+    g.computeVertexNormals();
+    var m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x2c4a57, roughness: 1, flatShading: true }));
+    m.position.y = floorY;
+    scene.add(m);
+    var seed = 7;
+    function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    var rockMat = new THREE.MeshStandardMaterial({ color: 0x1f3844, roughness: 1, flatShading: true });
+    for (var k = 0; k < 16; k++) {
+      var rx = (rnd() * 2 - 1) * 20, rz = (rnd() * 2 - 1) * 20;
+      if (Math.abs(rx) < 8.5 && Math.abs(rz) < 4.5) continue;
+      var rock = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4 + rnd() * 0.9, 0), rockMat);
+      rock.position.set(rx, floorY + 0.1, rz);
+      rock.scale.y = 0.6;
+      rock.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+      scene.add(rock);
+    }
+  })();
+
+  /* capsule */
+  var R = 1.8, L = 10.6;
+  var capsule = new THREE.Group();
+  scene.add(capsule);
+
+  var hullMat = new THREE.MeshStandardMaterial({
+    color: 0x7e97a3, metalness: 0.55, roughness: 0.45, side: THREE.DoubleSide, clippingPlanes: CLIP
+  });
+  var hull = new THREE.Mesh(new THREE.CylinderGeometry(R, R, L, 64, 1, true).rotateZ(Math.PI / 2), hullMat);
+  capsule.add(hull);
+  function dome(sign) {
+    var g = new THREE.SphereGeometry(R, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2);
+    g.scale(1, 0.8, 1);
+    g.rotateZ(sign > 0 ? -Math.PI / 2 : Math.PI / 2);
+    var m = new THREE.Mesh(g, hullMat);
+    m.position.x = sign * L / 2;
+    return m;
+  }
+  capsule.add(dome(1), dome(-1));
+
+  /* hull ring ribs */
+  var ribMat = new THREE.MeshStandardMaterial({ color: 0x5f7a87, metalness: 0.6, roughness: 0.5, clippingPlanes: CLIP });
+  [-4.6, -1.5, 1.5, 4.6].forEach(function (x) {
+    var rib = new THREE.Mesh(new THREE.TorusGeometry(R, 0.05, 8, 64).rotateY(Math.PI / 2), ribMat);
+    rib.position.x = x;
+    capsule.add(rib);
+  });
+
+  /* finned heat exchanger: circumferential fins on the outside of the hull */
+  var finMat = new THREE.MeshStandardMaterial({
+    color: 0x8aa3ae, metalness: 0.5, roughness: 0.5, side: THREE.DoubleSide,
+    transparent: true, opacity: 0.92, clippingPlanes: CLIP
+  });
+  var finGeo = new THREE.RingGeometry(R + 0.02, R + 0.55, 64, 1).rotateY(Math.PI / 2);
+  var fins = new THREE.Group();
+  for (var fx = -4.9; fx <= 4.91; fx += 0.35) {
+    if (Math.abs(Math.abs(fx) - 2.8) < 0.6) continue;
+    var fin = new THREE.Mesh(finGeo, finMat);
+    fin.position.x = fx;
+    fins.add(fin);
+  }
+  capsule.add(fins);
+
+  /* seabed cradle */
+  var cradleMat = new THREE.MeshStandardMaterial({ color: 0x3a4f59, metalness: 0.4, roughness: 0.7 });
+  [-2.8, 2.8].forEach(function (x) {
+    var c = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.5, 2.4), cradleMat);
+    c.position.set(x, floorY + 0.75, 0);
+    scene.add(c);
+  });
+
+  /* umbilical to shore */
+  (function () {
+    var curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(6.7, 0, 0), new THREE.Vector3(7.7, -0.8, 0.2), new THREE.Vector3(8.3, -2.9, 0.8),
+      new THREE.Vector3(11, -3.2, 1.5), new THREE.Vector3(16, -3.2, 2.4)
+    ]);
+    var tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.1, 8, false),
+      new THREE.MeshStandardMaterial({ color: 0x15262e, roughness: 0.8 }));
+    scene.add(tube);
+  })();
+
+  /* current arrows */
+  [-4, 0, 4].forEach(function (x) {
+    var a = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(x, 0.2, -9), 2.6, 0x7fd3ff, 0.7, 0.4);
+    scene.add(a);
+    a.userData.arrow = true;
+  });
+
+  /* ---------- interior ---------- */
+  var racks = [];
+  var rackX = [];
+  var interior = new THREE.Group();
+  capsule.add(interior);
+
+  function slotTexture() {
+    var c = document.createElement('canvas'); c.width = 64; c.height = 256;
+    var g = c.getContext('2d');
+    g.fillStyle = '#262626'; g.fillRect(0, 0, 64, 256);
+    for (var i = 0; i < 20; i++) {
+      g.fillStyle = i % 5 === 4 ? '#9a9a9a' : '#d4d4d4';
+      g.fillRect(3, i * 12.6 + 2, 58, 9.6);
+      g.fillStyle = '#ffffff'; g.fillRect(52, i * 12.6 + 4, 6, 2);
+    }
+    return new THREE.CanvasTexture(c);
+  }
+  var slotTex = slotTexture();
+  var rackGeo = new THREE.BoxGeometry(0.9, 1.7, 1.1);
+  var facePlane = new THREE.PlaneGeometry(0.78, 1.55);
+  for (var i = 0; i < N_RACK; i++) {
+    var x = (i - 3.5) * 1.1;
+    rackX.push(x);
+    var body = new THREE.Mesh(rackGeo, new THREE.MeshStandardMaterial({ color: 0x16262e, metalness: 0.3, roughness: 0.6, emissive: 0x000000 }));
+    body.position.set(x, 0, 0);
+    var faceMat = new THREE.MeshBasicMaterial({ color: 0x22b8c9, map: slotTex });
+    var front = new THREE.Mesh(facePlane, faceMat); front.position.set(x, 0, 0.553);
+    var back = new THREE.Mesh(facePlane, faceMat); back.position.set(x, 0, -0.553); back.rotation.y = Math.PI;
+    interior.add(body, front, back);
+    racks.push({ body: body, face: faceMat, T: 0 });
+  }
+
+  /* coolant plumbing */
+  var plumbing = new THREE.Group();
+  interior.add(plumbing);
+  function pipeMat() {
+    return new THREE.MeshStandardMaterial({ color: 0x22b8c9, emissive: 0x0a3a42, roughness: 0.3, transparent: true, opacity: 0.42, depthWrite: false, clippingPlanes: CLIP });
+  }
+  var matSupply = pipeMat(), matReturn = pipeMat();
+  var XM = 4.5, YS = -1.1, YR = 1.1, RJ = 1.55;
+
+  function between(a, b, r, mat) {
+    var d = new THREE.Vector3().subVectors(b, a), len = d.length();
+    var m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+    m.position.copy(a).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    return m;
+  }
+  var V = function (x, y, z) { return new THREE.Vector3(x, y, z); };
+
+  plumbing.add(between(V(-XM, YS, 0), V(XM, YS, 0), 0.09, matSupply));
+  plumbing.add(between(V(-XM, YR, 0), V(XM, YR, 0), 0.09, matReturn));
+  rackX.forEach(function (x) {
+    plumbing.add(between(V(x, YS, 0), V(x, -0.85, 0), 0.05, matSupply));
+    plumbing.add(between(V(x, 0.85, 0), V(x, YR, 0), 0.05, matReturn));
+  });
+
+  var tubeAng = [40, -40, 80, -80, 125, -125].map(function (d) { return d * Math.PI / 180; });
+  var tubes = tubeAng.map(function (a) { return { y: RJ * Math.cos(a), z: RJ * Math.sin(a) }; });
+  var jacketMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, transparent: true, opacity: 0.55, depthWrite: false, clippingPlanes: CLIP });
+  var jackets = [];
+  tubes.forEach(function (tb) {
+    var g = new THREE.CylinderGeometry(0.055, 0.055, 2 * XM, 8, 24).rotateZ(Math.PI / 2);
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
+    var m = new THREE.Mesh(g, jacketMat);
+    m.position.set(0, tb.y, tb.z);
+    plumbing.add(m);
+    jackets.push(g);
+    plumbing.add(between(V(-XM, YR, 0), V(-XM, tb.y, tb.z), 0.035, matReturn));
+    plumbing.add(between(V(XM, tb.y, tb.z), V(XM, YS, 0), 0.035, matSupply));
+  });
+
+  /* ---------- sprites and particle systems ---------- */
+  function spriteTexture() {
+    var c = document.createElement('canvas'); c.width = c.height = 64;
+    var g = c.getContext('2d');
+    var gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.45, 'rgba(255,255,255,0.85)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+  var sprite = spriteTexture();
+
+  /* coolant particles */
+  var paths = [];
+  for (var r = 0; r < N_RACK; r++) {
+    for (var t = 0; t < tubes.length; t++) {
+      var rx = rackX[r], tb = tubes[t];
+      var pts = [V(XM, YS, 0), V(rx, YS, 0), V(rx, -0.85, 0), V(rx, 0.85, 0), V(rx, YR, 0),
+                 V(-XM, YR, 0), V(-XM, tb.y, tb.z), V(XM, tb.y, tb.z), V(XM, YS, 0)];
+      var f = [0, 0, 0, 1, 1, 1, 1, 0, 0];
+      var cum = [0];
+      for (var k = 1; k < pts.length; k++) cum.push(cum[k - 1] + pts[k].distanceTo(pts[k - 1]));
+      paths.push({ pts: pts, f: f, cum: cum, len: cum[cum.length - 1] });
+    }
+  }
+  var PER_PATH = 8;
+  var cp = [];
+  paths.forEach(function (p) { for (var k = 0; k < PER_PATH; k++) cp.push({ path: p, u: Math.random() * p.len }); });
+  var cPos = new Float32Array(cp.length * 3), cCol = new Float32Array(cp.length * 3);
+  var cGeo = new THREE.BufferGeometry();
+  cGeo.setAttribute('position', new THREE.BufferAttribute(cPos, 3));
+  cGeo.setAttribute('color', new THREE.BufferAttribute(cCol, 3));
+  var cPoints = new THREE.Points(cGeo, new THREE.PointsMaterial({
+    size: 0.15, map: sprite, vertexColors: true, transparent: true, depthWrite: false, alphaTest: 0.02, clippingPlanes: CLIP
+  }));
+  cPoints.frustumCulled = false;
+  interior.add(cPoints);
+
+  var tmp = new THREE.Color();
+  function stepCoolant(dt) {
+    var sp = 2.0 * state.pump / 100 * dt;
+    for (var i = 0; i < cp.length; i++) {
+      var p = cp[i], pa = p.path;
+      p.u = (p.u + sp) % pa.len;
+      var s = 0;
+      while (s < pa.cum.length - 2 && pa.cum[s + 1] < p.u) s++;
+      var span = pa.cum[s + 1] - pa.cum[s];
+      var tt = span > 0 ? (p.u - pa.cum[s]) / span : 0;
+      var a = pa.pts[s], b = pa.pts[s + 1];
+      cPos[3 * i] = a.x + (b.x - a.x) * tt;
+      cPos[3 * i + 1] = a.y + (b.y - a.y) * tt;
+      cPos[3 * i + 2] = a.z + (b.z - a.z) * tt;
+      var fr = pa.f[s] + (pa.f[s + 1] - pa.f[s]) * tt;
+      tcol(M.Ts + fr * (M.Tr - M.Ts), tmp);
+      cCol[3 * i] = tmp.r; cCol[3 * i + 1] = tmp.g; cCol[3 * i + 2] = tmp.b;
+    }
+    cGeo.attributes.position.needsUpdate = true;
+    cGeo.attributes.color.needsUpdate = true;
+  }
+
+  /* seawater particles */
+  var N_SEA = 1700;
+  var sPos = new Float32Array(N_SEA * 3), sCol = new Float32Array(N_SEA * 3), sHeat = new Float32Array(N_SEA);
+  var sGeo = new THREE.BufferGeometry();
+  sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+  sGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
+  var sPoints = new THREE.Points(sGeo, new THREE.PointsMaterial({
+    size: 0.1, map: sprite, vertexColors: true, transparent: true, opacity: 0.85, depthWrite: false, alphaTest: 0.02
+  }));
+  sPoints.frustumCulled = false;
+  scene.add(sPoints);
+
+  function placeSea(i, initial) {
+    var x = (Math.random() * 2 - 1) * 9, y, z;
+    if (initial) { y = -2.9 + Math.random() * 8.4; z = (Math.random() * 2 - 1) * 9; }
+    else if (state.cur >= 0.08) { y = -2.9 + Math.random() * 8.4; z = -9; }
+    else {
+      var a = Math.random() * Math.PI * 2, rr = 2.6 + Math.random() * 2.8;
+      y = Math.cos(a) * rr; z = Math.sin(a) * rr; x = (Math.random() * 2 - 1) * 6;
+    }
+    sPos[3 * i] = x; sPos[3 * i + 1] = y; sPos[3 * i + 2] = z; sHeat[i] = 0;
+  }
+  for (var q = 0; q < N_SEA; q++) placeSea(q, true);
+
+  var A = 2.4, A2 = A * A;
+  var warmC = [1.0, 0.72, 0.36];
+  function seaBase() {
+    var t = clamp((state.sea - 2) / 28, 0, 1);
+    return [0.50 + 0.15 * t, 0.83 + 0.07 * t, 1.0 - 0.18 * t];
+  }
+  function stepSea(dt) {
+    var U = state.cur * 2.2, Qn = M.Q / 960, rate = 0.35 + 2.2 * Qn;
+    var inflow = 0.35 * (1 - clamp(state.cur / 0.4, 0, 1));
+    var base = seaBase();
+    for (var i = 0; i < N_SEA; i++) {
+      var x = sPos[3 * i], y = sPos[3 * i + 1], z = sPos[3 * i + 2], h = sHeat[i];
+      var r2 = y * y + z * z, rr = Math.sqrt(r2) + 1e-6;
+      var w = clamp((8.5 - Math.abs(x)) / 3, 0, 1);
+      var vy = 0, vz = U;
+      if (w > 0 && rr < 7) {
+        var r4 = r2 * r2;
+        vz = U * (1 - w * A2 * (z * z - y * y) / r4);
+        vy = -U * w * A2 * 2 * z * y / r4;
+      }
+      if (inflow > 0 && rr > 2.3 && rr < 6 && Math.abs(x) < 6.5) { vy -= inflow * y / rr; vz -= inflow * z / rr; }
+      vy += h * 0.9;
+      if (Math.abs(x) < 5.5 && rr < 2.7) h += dt * clamp((2.7 - rr) / 0.5, 0, 1) * rate;
+      h = Math.min(1, h) * Math.exp(-dt * 0.22);
+      x += (Math.random() - 0.5) * 0.5 * dt;
+      y += vy * dt + (Math.random() - 0.5) * 0.5 * dt;
+      z += vz * dt + (Math.random() - 0.5) * 0.5 * dt;
+      if (Math.abs(x) < 5.6) {
+        var nr = Math.sqrt(y * y + z * z);
+        if (nr < A) { if (nr < 1e-3) { y = A; } else { var s = A / nr; y *= s; z *= s; } }
+      }
+      sPos[3 * i] = x; sPos[3 * i + 1] = y; sPos[3 * i + 2] = z; sHeat[i] = h;
+      if (z > 9.5 || y > 6 || y < -3 || Math.abs(x) > 9.5 || x !== x || y !== y || z !== z) { placeSea(i, false); h = 0; }
+      var k = Math.min(1, sHeat[i] * 1.3);
+      sCol[3 * i] = base[0] + (warmC[0] - base[0]) * k;
+      sCol[3 * i + 1] = base[1] + (warmC[1] - base[1]) * k;
+      sCol[3 * i + 2] = base[2] + (warmC[2] - base[2]) * k;
+    }
+    sGeo.attributes.position.needsUpdate = true;
+    sGeo.attributes.color.needsUpdate = true;
+  }
+  function recolorSea() {
+    var base = seaBase();
+    for (var i = 0; i < N_SEA; i++) {
+      var k = Math.min(1, sHeat[i] * 1.3);
+      sCol[3 * i] = base[0] + (warmC[0] - base[0]) * k;
+      sCol[3 * i + 1] = base[1] + (warmC[1] - base[1]) * k;
+      sCol[3 * i + 2] = base[2] + (warmC[2] - base[2]) * k;
+    }
+    sGeo.attributes.color.needsUpdate = true;
+  }
+
+  /* ---------- apply model to visuals and readouts ---------- */
+  var steel = new THREE.Color(0x8aa3ae);
+  function applyModel() {
+    var m = M = model();
+    racks.forEach(function (rk, i) {
+      var T = m.Tchip + 2.5 * Math.sin(i * 1.7);
+      rk.T = T;
+      tcol(T, tmp);
+      rk.face.color.copy(tmp).multiplyScalar(0.92);
+      rk.body.material.emissive.copy(tmp).multiplyScalar(0.16);
+    });
+    tcol(m.Ts, tmp); matSupply.color.copy(tmp); matSupply.emissive.copy(tmp).multiplyScalar(0.45);
+    tcol(m.Tr, tmp); matReturn.color.copy(tmp); matReturn.emissive.copy(tmp).multiplyScalar(0.45);
+    jackets.forEach(function (g) {
+      var pos = g.attributes.position, col = g.attributes.color;
+      for (var i = 0; i < pos.count; i++) {
+        var f = clamp((XM - pos.getX(i)) / (2 * XM), 0, 1);
+        f = clamp(1 - (pos.getX(i) + XM) / (2 * XM), 0, 1);
+        tcol(m.Ts + f * (m.Tr - m.Ts), tmp);
+        col.setXYZ(i, tmp.r, tmp.g, tmp.b);
+      }
+      col.needsUpdate = true;
+    });
+    tcol(m.Twall, tmp);
+    finMat.color.copy(steel).lerp(tmp, 0.55);
+
+    $('o-rack').textContent = state.rack + ' kW';
+    $('o-total').textContent = N_RACK + ' racks, ' + Math.round(m.Q) + ' kW total';
+    $('o-sea').textContent = state.sea + ' °C';
+    $('o-cur').textContent = state.cur.toFixed(2) + ' m/s';
+    $('o-pump').textContent = state.pump + ' %';
+
+    function row(id, T) {
+      $('v-' + id).textContent = T.toFixed(1) + ' °C';
+      var b = $('b-' + id);
+      b.style.width = clamp(T / 120 * 100, 1, 100) + '%';
+      b.style.background = tcss(T);
+    }
+    row('chip', m.Tchip); row('ret', m.Tr); row('wall', m.Twall); row('sup', m.Ts); row('sea', state.sea);
+
+    var st = $('status'), main = $('st-main'), sub = $('st-sub');
+    if (m.Tchip >= 85) {
+      st.className = 'status crit'; main.textContent = 'Chips are throttling'; sub.textContent = 'Junction above 85 °C';
+    } else if (m.Tchip >= 75) {
+      st.className = 'status warn'; main.textContent = 'Close to the limit'; sub.textContent = (85 - m.Tchip).toFixed(0) + ' °C of margin';
+    } else {
+      st.className = 'status ok'; main.textContent = 'Within limits'; sub.textContent = (85 - m.Tchip).toFixed(0) + ' °C of margin';
+    }
+
+    $('m-q').textContent = Math.round(m.Q) + ' kW';
+    $('m-dt').textContent = m.dT.toFixed(1) + ' K';
+    $('m-ua').textContent = m.UA.toFixed(0) + ' kW/K';
+    $('m-eff').textContent = (m.eff * 100).toFixed(0) + ' %';
+    $('m-pue').firstChild.nodeValue = m.pue.toFixed(3);
+    $('m-wake').firstChild.nodeValue = m.wake.toFixed(0) + ' mK';
+
+    stepCoolant(0);
+    recolorSea();
+  }
+
+  /* ---------- labels ---------- */
+  var LABELS = [
+    { t: 'GPU racks', p: V(-0.2, 0.55, 0.56) },
+    { t: 'Cold supply manifold', p: V(3.2, YS, 0) },
+    { t: 'Warm return manifold', p: V(-3.0, YR, 0) },
+    { t: 'Finned hull heat exchanger', p: V(1.0, 2.35, 0) },
+    { t: 'Seawater current', p: V(-4, 0.2, -7.6) },
+    { t: 'Power and fiber to shore', p: V(11, -3.1, 1.6) }
+  ];
+  LABELS.forEach(function (l) {
+    var d = document.createElement('div');
+    d.className = 'lbl'; d.textContent = l.t;
+    stage.appendChild(d); l.el = d;
+  });
+  var lv = new THREE.Vector3();
+  function updateLabels() {
+    var w = stage.clientWidth, h = stage.clientHeight;
+    LABELS.forEach(function (l) {
+      if (!state.labels) { l.el.style.opacity = 0; return; }
+      lv.copy(l.p).project(camera);
+      var ok = lv.z < 1 && Math.abs(lv.x) < 1.02 && Math.abs(lv.y) < 1.02;
+      l.el.style.opacity = ok ? 1 : 0;
+      if (ok) l.el.style.transform = 'translate(' + ((lv.x * 0.5 + 0.5) * w + 12).toFixed(1) + 'px,' + ((-lv.y * 0.5 + 0.5) * h - 8).toFixed(1) + 'px)';
+    });
+  }
+
+  /* ---------- camera control ---------- */
+  function updateCamera(t) {
+    var th = cam.theta;
+    if (!cam.user && !state.paused) th += Math.sin(t * 0.00018) * 0.22;
+    var aspect = camera.aspect || 1;
+    var fit = aspect < 1.3 ? Math.min(1.8, Math.pow(1.3 / aspect, 0.85)) : 1;
+    var d = cam.r * fit;
+    camera.position.set(
+      target.x + d * Math.sin(cam.phi) * Math.sin(th),
+      target.y + d * Math.cos(cam.phi),
+      target.z + d * Math.sin(cam.phi) * Math.cos(th));
+    camera.lookAt(target);
+    var s = camera.position.z >= 0 ? 1 : -1;
+    clipPlane.normal.set(0, 0, -s);
+    clipPlane.constant = state.cut ? 0 : 1000;
+  }
+
+  if (renderer) {
+    var el = renderer.domElement, pts = new Map();
+    el.addEventListener('pointerdown', function (e) {
+      el.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      cam.user = true;
+    });
+    el.addEventListener('pointermove', function (e) {
+      var p = pts.get(e.pointerId); if (!p) return;
+      if (pts.size === 1) {
+        cam.theta -= (e.clientX - p.x) * 0.006;
+        cam.phi = clamp(cam.phi - (e.clientY - p.y) * 0.006, 0.3, 1.5);
+      } else if (pts.size === 2) {
+        var other = null;
+        pts.forEach(function (v, id) { if (id !== e.pointerId) other = v; });
+        var d0 = Math.hypot(p.x - other.x, p.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        if (d1 > 4) cam.r = clamp(cam.r * d0 / d1, 8, 36);
+      }
+      p.x = e.clientX; p.y = e.clientY;
+    });
+    function up(e) { pts.delete(e.pointerId); }
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('wheel', function (e) {
+      e.preventDefault(); cam.user = true;
+      cam.r = clamp(cam.r * Math.exp(e.deltaY * 0.001), 8, 36);
+    }, { passive: false });
+    el.addEventListener('keydown', function (e) {
+      var k = e.key, used = true;
+      if (k === 'ArrowLeft') cam.theta += 0.1;
+      else if (k === 'ArrowRight') cam.theta -= 0.1;
+      else if (k === 'ArrowUp') cam.phi = clamp(cam.phi - 0.08, 0.3, 1.5);
+      else if (k === 'ArrowDown') cam.phi = clamp(cam.phi + 0.08, 0.3, 1.5);
+      else if (k === '+' || k === '=') cam.r = clamp(cam.r * 0.9, 8, 36);
+      else if (k === '-') cam.r = clamp(cam.r * 1.1, 8, 36);
+      else used = false;
+      if (used) { e.preventDefault(); cam.user = true; }
+    });
+
+    var resize = function () {
+      var w = stage.clientWidth, h = stage.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    };
+    if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
+    window.addEventListener('resize', resize);
+    resize();
+  }
+
+  /* ---------- controls ---------- */
+  function bindSlider(id, key, parse) {
+    $(id).addEventListener('input', function () {
+      state[key] = parse(this.value);
+      applyModel();
+    });
+  }
+  bindSlider('s-rack', 'rack', Number);
+  bindSlider('s-sea', 'sea', Number);
+  bindSlider('s-cur', 'cur', Number);
+  bindSlider('s-pump', 'pump', Number);
+
+  function syncSliders() {
+    $('s-rack').value = state.rack; $('s-sea').value = state.sea;
+    $('s-cur').value = state.cur; $('s-pump').value = state.pump;
+  }
+  var PRESETS = {
+    north: { rack: 80, sea: 6, cur: 0.4, pump: 100 },
+    tropic: { rack: 60, sea: 28, cur: 0.2, pump: 100 },
+    slack: { rack: 110, sea: 14, cur: 0, pump: 100 },
+    reset: { rack: 60, sea: 12, cur: 0.3, pump: 100 }
+  };
+  document.querySelectorAll('[data-preset]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var p = PRESETS[b.getAttribute('data-preset')];
+      Object.keys(p).forEach(function (k) { state[k] = p[k]; });
+      syncSliders();
+      applyModel();
+    });
+  });
+
+  function bindToggle(id, key, after) {
+    var b = $(id);
+    b.addEventListener('click', function () {
+      state[key] = !state[key];
+      b.setAttribute('aria-pressed', String(state[key]));
+      if (after) after();
+    });
+  }
+  bindToggle('t-cut', 'cut');
+  bindToggle('t-flow', 'flow', function () { sPoints.visible = state.flow; scene.children.forEach(function (c) { if (c.userData && c.userData.arrow) c.visible = state.flow; }); });
+  bindToggle('t-loop', 'loop', function () { plumbing.visible = state.loop; cPoints.visible = state.loop; });
+  bindToggle('t-lbl', 'labels');
+  var pauseBtn = $('t-pause');
+  pauseBtn.setAttribute('aria-pressed', String(state.paused));
+  pauseBtn.textContent = state.paused ? 'Play' : 'Pause';
+  pauseBtn.addEventListener('click', function () {
+    state.paused = !state.paused;
+    pauseBtn.setAttribute('aria-pressed', String(state.paused));
+    pauseBtn.textContent = state.paused ? 'Play' : 'Pause';
+  });
+
+  /* ---------- run ---------- */
+  applyModel();
+  stepSea(0.016);
+  var last = performance.now();
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!state.paused) {
+      if (state.flow) stepSea(dt);
+      if (state.loop) stepCoolant(dt);
+    }
+    if (renderer) {
+      updateCamera(now);
+      renderer.render(scene, camera);
+      updateLabels();
+    }
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>

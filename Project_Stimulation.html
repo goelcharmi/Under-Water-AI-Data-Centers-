@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Underwater AI Data Center: 3D Cooling Model</title>
+<style>
+:root{color-scheme:dark;--bg:#03111d;--panel:rgba(5,22,36,.78);--line:rgba(120,205,255,.24);--tx:#e9f5ff;--mut:#93b6cf;--acc:#4fd0ff;--hot:#ff7a45;--ok:#37e3b0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#03111d}}
+:root[data-theme="dark"]{--bg:#03111d}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--tx);font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif;overflow:hidden}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#c:active{cursor:grabbing}
+.panel{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#title{left:14px;top:calc(14px + env(safe-area-inset-top,0px));padding:12px 16px;max-width:360px}
+#title h1{margin:0;font-size:19px;letter-spacing:.2px}
+#title p{margin:4px 0 0;font-size:12.5px;color:var(--mut);line-height:1.45}
+#list{left:14px;top:50%;transform:translateY(-38%);padding:8px;width:218px}
+#list button{display:flex;gap:9px;align-items:center;width:100%;background:none;border:0;color:var(--tx);font:inherit;font-size:12.5px;text-align:left;padding:6px 7px;border-radius:7px;cursor:pointer}
+#list button:hover,#list button.on{background:rgba(79,208,255,.16)}
+#list b{flex:none;width:20px;height:20px;border-radius:50%;background:var(--acc);color:#03202e;font-size:11px;display:grid;place-items:center}
+#ctrl{right:14px;top:calc(14px + env(safe-area-inset-top,0px));padding:8px;display:flex;gap:8px;flex-wrap:wrap;max-width:260px;justify-content:flex-end}
+.btn{background:rgba(79,208,255,.14);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:7px 11px;font:inherit;font-size:12.5px;cursor:pointer}
+.btn:hover,.btn:focus-visible{background:rgba(79,208,255,.3);outline:2px solid var(--acc);outline-offset:1px}
+#legend{right:14px;top:calc(104px + env(safe-area-inset-top,0px));padding:10px 12px;font-size:12px;line-height:1.9}
+#legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:-1px}
+#info{left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom,0px));padding:10px 16px;width:min(560px,calc(100% - 28px));text-align:center}
+#info h2{margin:0 0 3px;font-size:15px;color:var(--acc)}
+#info p{margin:0;font-size:13px;color:var(--tx);line-height:1.45}
+#steps{left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom,0px));padding:8px;display:flex;gap:6px;width:min(760px,calc(100% - 28px))}
+#steps button{flex:1;min-width:0;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:8px;color:var(--mut);font:inherit;font-size:11.5px;padding:7px 4px;cursor:pointer}
+#steps button.on{background:var(--acc);color:#03202e;border-color:var(--acc);font-weight:700}
+#safety{left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top,0px));font-size:12px;padding:7px 12px;color:var(--ok);white-space:nowrap}
+.pin{position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:var(--acc);color:#03202e;font-size:11px;font-weight:700;display:grid;place-items:center;border:2px solid #fff;cursor:pointer;z-index:2;box-shadow:0 0 12px rgba(79,208,255,.8)}
+.pin span{position:absolute;left:26px;top:50%;transform:translateY(-50%);background:var(--panel);color:var(--tx);padding:3px 8px;border-radius:6px;border:1px solid var(--line);white-space:nowrap;font-weight:400;font-size:11.5px;opacity:0;pointer-events:none;transition:opacity .15s}
+.pin:hover span,.pin.on span{opacity:1}
+#err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px}
+@media (max-width:820px){#list,#legend,#safety{display:none}#title p{display:none}#ctrl{max-width:170px}}
+@media (prefers-reduced-motion:reduce){.pin span{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<div id="title" class="panel"><h1>Underwater AI Data Center</h1><p>Sealed pressure vessel cooled by the surrounding ocean. Drag to orbit, scroll to zoom, or pick a component or a thermal-cycle step.</p></div>
+<div id="safety" class="panel">Zero direct contact between seawater and internal electronics</div>
+<div id="ctrl" class="panel"><button class="btn" id="tour">Tour: on</button><button class="btn" id="hull">Hull: transparent</button><button class="btn" id="reset">Overview</button></div>
+<div id="legend" class="panel"><div><i style="background:#ff6a3a"></i>Hot coolant</div><div><i style="background:#37c9ff"></i>Cooled coolant</div><div><i style="background:#7fe9ff"></i>Cold seawater</div><div><i style="background:#ffb36b"></i>Warmed seawater</div><div><i style="background:#9dffd0"></i>Dry nitrogen gas</div></div>
+<div id="list" class="panel"></div>
+<div id="info" class="panel"><h2 id="it">Overview</h2><p id="ip">A closed coolant loop moves GPU heat to a heat exchanger. The hull passes it to the ocean current.</p></div>
+<div id="steps" class="panel"></div>
+<div id="err"><div>WebGL is not available in this browser, so the 3D model cannot be drawn.</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+var cv=document.getElementById('c');
+if(!window.THREE){document.getElementById('err').style.display='grid';return;}
+var renderer;
+try{renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});}catch(e){document.getElementById('err').style.display='grid';return;}
+renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;renderer.outputEncoding=THREE.sRGBEncoding;
+var scene=new THREE.Scene();scene.background=new THREE.Color(0x06304a);scene.fog=new THREE.FogExp2(0x06304a,0.028);
+var camera=new THREE.PerspectiveCamera(45,1,.1,300);
+var reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* lights */
+scene.add(new THREE.HemisphereLight(0x8fd8ff,0x0a2233,.95));
+var sun=new THREE.DirectionalLight(0xcdefff,1.1);sun.position.set(6,24,10);scene.add(sun);
+var rim=new THREE.DirectionalLight(0x4aa8ff,.5);rim.position.set(-12,6,-10);scene.add(rim);
+
+function M(c,o){return new THREE.MeshStandardMaterial(Object.assign({color:c,metalness:.6,roughness:.4},o||{}));}
+function mesh(g,m,p,par){var x=new THREE.Mesh(g,m);if(p)x.position.set(p[0],p[1],p[2]);(par||scene).add(x);return x;}
+function dot(){var k=document.createElement('canvas');k.width=k.height=64;var g=k.getContext('2d'),r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.4,'rgba(255,255,255,.6)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(k);}
+var DOT=dot();
+function pts(n,size,op,par){var geo=new THREE.BufferGeometry(),pos=new Float32Array(n*3),col=new Float32Array(n*3);geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('color',new THREE.BufferAttribute(col,3));var p=new THREE.Points(geo,new THREE.PointsMaterial({size:size,map:DOT,vertexColors:true,transparent:true,opacity:op,depthWrite:false,blending:THREE.AdditiveBlending}));p.frustumCulled=false;(par||scene).add(p);return {p:p,pos:pos,col:col,geo:geo,n:n};}
+
+/* seabed */
+var sg=new THREE.PlaneGeometry(160,110,140,100);sg.rotateX(-Math.PI/2);
+var sp=sg.attributes.position;for(var i=0;i<sp.count;i++){var x=sp.getX(i),z=sp.getZ(i);sp.setY(i,Math.sin(x*.21)*.18+Math.cos(z*.17)*.16+Math.sin(x*.7+z*.5)*.05);}
+sg.computeVertexNormals();mesh(sg,M(0x4b5b61,{metalness:0,roughness:1}),[0,0,0]);
+for(i=0;i<26;i++){var r=mesh(new THREE.DodecahedronGeometry(.25+Math.random()*.6,0),M(0x33454c,{metalness:0,roughness:1}),[(Math.random()-.5)*70,.1,(Math.random()-.5)*40]);if(Math.abs(r.position.x)<9&&Math.abs(r.position.z)<5)r.position.z+=9;r.scale.y=.6;}
+
+/* anchoring seabed structure */
+var steel=M(0x56636d,{metalness:.8,roughness:.45});
+mesh(new THREE.BoxGeometry(14,.35,5.6),steel,[0,.2,0]);
+[-3.4,3.4].forEach(function(x){mesh(new THREE.BoxGeometry(1.2,.7,3.6),steel,[x,.7,0]);});
+[[-6.6,2.6],[6.6,2.6],[-6.6,-2.6],[6.6,-2.6]].forEach(function(p){mesh(new THREE.CylinderGeometry(.2,.28,2.2,16),steel,[p[0],.2,p[1]]);});
+
+/* vessel group */
+var V=new THREE.Group();V.position.set(0,2.95,0);scene.add(V);
+var shellMat=new THREE.MeshPhysicalMaterial({color:0xa9bccb,metalness:.55,roughness:.22,transparent:true,opacity:.2,side:THREE.DoubleSide,depthWrite:false,clearcoat:1});
+var cyl=mesh(new THREE.CylinderGeometry(2,2,10,64,1,true),shellMat,[0,0,0],V);cyl.rotation.z=Math.PI/2;
+[1,-1].forEach(function(s){var c=mesh(new THREE.SphereGeometry(2,48,16,0,Math.PI*2,0,Math.PI/2),shellMat,[s*5,0,0],V);c.rotation.z=-s*Math.PI/2;c.scale.y=.38;});
+for(i=-4;i<=4;i++){var rb=mesh(new THREE.TorusGeometry(2.03,.07,12,64),steel,[i*1.15,0,0],V);rb.rotation.y=Math.PI/2;}
+mesh(new THREE.TorusGeometry(.5,.08,12,32),M(0xd0a24a,{metalness:.9,roughness:.3}),[5.75,0,0],V).rotation.y=Math.PI/2;
+
+/* inner pipe loop (plane z=-0.9) */
+var LP=[[-3.9,-1],[-3.9,0],[-3.9,1],[-3,1],[0,1],[3,1],[3.4,1],[3.4,0],[3.4,-1],[3,-1],[0,-1],[-3,-1]].map(function(p){return new THREE.Vector3(p[0],p[1],-.9);});
+var loop=new THREE.CatmullRomCurve3(LP,true,'centripetal');
+var pipeMat=new THREE.MeshPhysicalMaterial({color:0xb8c4cf,metalness:.9,roughness:.25,transparent:true,opacity:.5});
+mesh(new THREE.TubeGeometry(loop,220,.075,10,true),pipeMat,null,V);
+
+/* GPU racks with cold plates */
+var leds=[];
+for(i=0;i<6;i++){var rx=-3+i*1.02;
+ mesh(new THREE.BoxGeometry(.72,1.7,1.5),M(0x1a2733,{metalness:.7,roughness:.35}),[rx,0,0],V);
+ [-.62,-.21,.2,.61].forEach(function(y){mesh(new THREE.BoxGeometry(.75,.09,1.3),M(0xc8742f,{metalness:.9,roughness:.3,emissive:0x5a2208,emissiveIntensity:.5}),[rx,y,0],V);});
+ for(var k=0;k<8;k++){var lm=new THREE.MeshStandardMaterial({color:0x103020,emissive:(k%3?0x2cffb0:0x4fd0ff),emissiveIntensity:1});var l=mesh(new THREE.BoxGeometry(.52,.05,.02),lm,[rx,-.7+k*.2,.76],V);leds.push({m:lm,ph:Math.random()*6,sp:1+Math.random()*3});}
+ mesh(new THREE.CylinderGeometry(.035,.035,2,8),pipeMat,[rx,0,-.9],V);
+}
+/* heat exchanger */
+var hx=mesh(new THREE.BoxGeometry(1.3,2.3,1.9),new THREE.MeshPhysicalMaterial({color:0x2a8fa0,metalness:.6,roughness:.3,transparent:true,opacity:.5}),[3.4,0,-.4],V);
+for(i=0;i<9;i++)mesh(new THREE.BoxGeometry(.04,2.1,1.7),M(0x9fe6ee,{metalness:.9,roughness:.25}),[2.9+i*.11,0,-.4],V);
+/* pumps */
+var imps=[];[-1.6,.9].forEach(function(x){mesh(new THREE.CylinderGeometry(.24,.24,.55,24),M(0x2f6dd0,{metalness:.5,roughness:.35}),[x,-1,-.9],V).rotation.z=Math.PI/2;var im=mesh(new THREE.BoxGeometry(.6,.3,.04),M(0xe8f2ff),[x,-1,-.9],V);imps.push(im);});
+/* sensors */
+var sens=[];[[-2.2,1.12],[1.3,1.12],[-.4,-1.14],[2.1,-1.14],[-3.9,.1]].forEach(function(p,j){var m=new THREE.MeshStandardMaterial({color:0x103020,emissive:0x2cffb0,emissiveIntensity:1});mesh(new THREE.SphereGeometry(.1,16,12),m,[p[0],p[1],-.9],V);sens.push({m:m,ph:j});});
+/* control unit */
+mesh(new THREE.BoxGeometry(.55,1.3,1),M(0x202c38),[-4.65,-.1,.3],V);
+var scr=new THREE.MeshBasicMaterial({color:0x2cffb0});mesh(new THREE.PlaneGeometry(.8,.9),scr,[-4.37,.05,.3],V).rotation.y=Math.PI/2;
+/* nitrogen mist */
+var N2=pts(140,.22,.35,V);for(i=0;i<N2.n;i++){N2.pos[i*3]=-4.5+Math.random()*9;N2.pos[i*3+1]=-1.5+Math.random()*3;N2.pos[i*3+2]=-1.3+Math.random()*2.6;N2.col[i*3]=.6;N2.col[i*3+1]=1;N2.col[i*3+2]=.82;}
+/* coolant particles */
+var CP=pts(280,.17,1,V);
+/* internal point light */
+var il=new THREE.PointLight(0xffa868,1.4,9);V.add(il);
+/* external radiator rings + heat zone */
+for(i=0;i<7;i++){var rr=mesh(new THREE.TorusGeometry(2.17,.06,10,64),M(0x8fd0dc,{metalness:.8,roughness:.3,emissive:0x1b6a7a,emissiveIntensity:.6}),[2.2+i*.42,0,0],V);rr.rotation.y=Math.PI/2;}
+var hz=new THREE.MeshBasicMaterial({color:0xff7a45,transparent:true,opacity:.14,blending:THREE.AdditiveBlending,depthWrite:false});
+mesh(new THREE.CylinderGeometry(2.1,2.1,3,48,1,true),hz,[3.7,0,0],V).rotation.z=Math.PI/2;
+
+/* umbilical */
+var um=new THREE.CatmullRomCurve3([[5.9,2.95,0],[7.4,1.4,.2],[9.5,.4,.8],[16,.35,3],[26,.35,6],[42,.35,8]].map(function(a){return new THREE.Vector3(a[0],a[1],a[2]);}));
+mesh(new THREE.TubeGeometry(um,120,.16,10,false),M(0x1c2328,{metalness:.3,roughness:.6}),[0,0,0]);
+mesh(new THREE.TubeGeometry(um,120,.17,6,false),new THREE.MeshBasicMaterial({color:0xffb23a,wireframe:true}),[0,0,0]);
+var UP=pts(14,.35,1);
+
+/* seawater current */
+var SW=pts(650,.11,.85),swW=new Float32Array(650);
+function resetSW(i,z){SW.pos[i*3]=-12+Math.random()*26;SW.pos[i*3+1]=.5+Math.random()*7;SW.pos[i*3+2]=z!==undefined?z:-16+Math.random()*32;swW[i]=0;}
+for(i=0;i<SW.n;i++)resetSW(i);
+/* floating particles for realism */
+var PL=pts(260,.06,.5);for(i=0;i<PL.n;i++){PL.pos[i*3]=(Math.random()-.5)*50;PL.pos[i*3+1]=Math.random()*14;PL.pos[i*3+2]=(Math.random()-.5)*40;PL.col[i*3]=.6;PL.col[i*3+1]=.85;PL.col[i*3+2]=1;}
+/* light shafts */
+for(i=0;i<7;i++){var sh=mesh(new THREE.CylinderGeometry(.2,1.6,22,16,1,true),new THREE.MeshBasicMaterial({color:0x8fdcff,transparent:true,opacity:.05,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}),[-14+i*5+Math.random()*2,11,-8+Math.random()*10]);sh.rotation.z=.18;}
+
+/* highlight halo */
+var halo=new THREE.Group();V.add(halo);var hbox=new THREE.BoxGeometry(1,1,1);
+var hf=new THREE.Mesh(hbox,new THREE.MeshBasicMaterial({color:0x4fd0ff,transparent:true,opacity:.1,blending:THREE.AdditiveBlending,depthWrite:false}));
+var he=new THREE.LineSegments(new THREE.EdgesGeometry(hbox),new THREE.LineBasicMaterial({color:0x9fe9ff}));
+halo.add(hf);halo.add(he);halo.visible=false;
+
+/* data */
+var COMP=[
+ {n:'Pressure Vessel',d:'Sealed container protecting servers from ocean depth pressure. Filled with dry nitrogen gas.',p:[0,2.15,0],loc:1,cam:[0,3,0,.5,.35,16]},
+ {n:'GPU Racks',d:'Houses high-power AI training and inference server hardware, with cold plates on the processors.',p:[-1,.95,.75],loc:1,cam:[-.5,2.95,0,.45,.2,10]},
+ {n:'Heat Exchanger',d:'Transfers heat from the internal liquid loop directly to ocean water through the hull.',p:[3.4,1.25,.6],loc:1,cam:[3.4,2.95,0,.6,.25,9]},
+ {n:'Coolant Loop',d:'Closed-circuit fluid path circulating around the server cold plates.',p:[-1.5,1.05,-.9],loc:1,cam:[-.5,2.9,-.9,2.5,.25,11]},
+ {n:'Pumps & Sensors',d:'Maintain continuous flow while monitoring temperature and pressure.',p:[.9,-1.1,-.9],loc:1,cam:[-.3,2.2,-.9,2.4,.12,10]},
+ {n:'Power & Fiber',d:'Subsea umbilical cables connecting the vessel to onshore grids.',p:[9.2,.7,.8],loc:0,cam:[9,1,.6,.7,.3,12]},
+ {n:'Anchoring Seabed Structure',d:'Seabed frame and anchor pylons holding the vessel steady on the ocean floor.',p:[-5.5,.5,2.8],loc:0,cam:[-3,.8,0,.5,.1,15]},
+ {n:'Seawater Flow Radiators',d:'External fins where cold ocean current absorbs heat from the hull and carries it away.',p:[4.2,2.2,0],loc:1,cam:[4,2.95,0,.9,.35,10]},
+ {n:'Automated Control Unit',d:'Automated controllers that run pumps, monitor sensors and manage the thermal cycle.',p:[-4.65,.7,.3],loc:1,cam:[-4.6,2.9,.3,-.4,.2,8]}
+];
+var STEPS=[
+ {n:'1 Heat generation',t:'Heat Generation',d:'GPUs and CPUs produce intense heat under load.',h:[-.45,0,0,5.6,1.9,1.7],cam:[-.5,2.95,0,.5,.18,10]},
+ {n:'2 Coolant absorption',t:'Coolant Absorption',d:'The internal loop captures heat from the server racks through the cold plates.',h:[-.5,0,-.9,5.5,2.3,.45],cam:[-.5,2.95,-.9,2.6,.2,11]},
+ {n:'3 Heat exchange',t:'Heat Exchange',d:'Hot coolant transfers its energy to the external seawater radiator.',h:[3.4,0,-.3,1.6,2.5,2.1],cam:[3.4,2.95,0,.9,.28,9]},
+ {n:'4 Seawater dissipation',t:'Seawater Dissipation',d:'The cold ocean current absorbs the heat and carries it away.',h:[3.7,0,0,3.6,4.9,4.9],cam:[4,3.2,1.5,.5,.3,15]},
+ {n:'5 Recirculation',t:'Continuous Recirculation',d:'Cooled fluid returns to the server cold plates and the cycle repeats.',h:[0,-1,-.9,7.8,.55,.55],cam:[-.3,2.3,-.9,2.5,.1,11]}
+];
+var OVER={t:'Overview',d:'A closed coolant loop moves GPU heat to a heat exchanger. The hull passes it to the ocean current.',cam:[2,2.8,0,.62,.3,19]};
+
+/* UI */
+var list=document.getElementById('list'),labels=document.getElementById('labels'),stepsEl=document.getElementById('steps'),it=document.getElementById('it'),ip=document.getElementById('ip');
+var pins=[],lbtn=[],sbtn=[];
+COMP.forEach(function(c,j){var b=document.createElement('button');b.innerHTML='<b>'+(j+1)+'</b>'+c.n;b.onclick=function(){pick('c',j);};list.appendChild(b);lbtn.push(b);
+ var p=document.createElement('div');p.className='pin';p.setAttribute('role','button');p.setAttribute('aria-label',c.n);p.innerHTML=(j+1)+'<span>'+c.n+'</span>';p.onclick=function(){pick('c',j);};labels.appendChild(p);pins.push(p);});
+STEPS.forEach(function(s,j){var b=document.createElement('button');b.textContent=s.n;b.onclick=function(){pick('s',j);};stepsEl.appendChild(b);sbtn.push(b);});
+
+/* camera */
+var cam={tx:2,ty:2.8,tz:0,th:.62,ph:.3,r:19},tg={tx:2,ty:2.8,tz:0,th:.62,ph:.3,r:19};
+function setCam(a){tg.tx=a[0];tg.ty=a[1];tg.tz=a[2];tg.th=a[3];tg.ph=a[4];tg.r=a[5];}
+var sel={k:'o',i:-1},tourOn=!reduce,tourT=0,tourI=-1,idle=0;
+function clear(){lbtn.forEach(function(b){b.classList.remove('on');});sbtn.forEach(function(b){b.classList.remove('on');});pins.forEach(function(p){p.classList.remove('on');});halo.visible=false;}
+function pick(k,j,fromTour){if(!fromTour){tourOn=false;tourBtn();}clear();sel={k:k,i:j};
+ if(k==='o'){it.textContent=OVER.t;ip.textContent=OVER.d;setCam(OVER.cam);return;}
+ if(k==='c'){var c=COMP[j];it.textContent=(j+1)+'. '+c.n;ip.textContent=c.d;setCam(c.cam);lbtn[j].classList.add('on');pins[j].classList.add('on');}
+ else{var s=STEPS[j];it.textContent='Step '+(j+1)+': '+s.t;ip.textContent=s.d;setCam(s.cam);sbtn[j].classList.add('on');var h=s.h;halo.position.set(h[0],h[1],h[2]);halo.scale.set(h[3],h[4],h[5]);halo.visible=true;}}
+var tourB=document.getElementById('tour');function tourBtn(){tourB.textContent='Tour: '+(tourOn?'on':'off');}
+tourB.onclick=function(){tourOn=!tourOn;tourT=0;tourBtn();};
+var hullOpen=true;document.getElementById('hull').onclick=function(e){hullOpen=!hullOpen;shellMat.opacity=hullOpen?.2:.93;e.target.textContent='Hull: '+(hullOpen?'transparent':'sealed');};
+document.getElementById('reset').onclick=function(){tourOn=false;tourBtn();clear();pick('o',-1,true);};
+tourBtn();
+
+/* input */
+var drag=null;
+cv.addEventListener('pointerdown',function(e){drag={x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);idle=0;});
+cv.addEventListener('pointermove',function(e){if(!drag)return;tg.th-=(e.clientX-drag.x)*.006;tg.ph=Math.max(-.05,Math.min(1.35,tg.ph+(e.clientY-drag.y)*.004));drag={x:e.clientX,y:e.clientY};});
+cv.addEventListener('pointerup',function(){drag=null;});
+cv.addEventListener('wheel',function(e){e.preventDefault();tg.r=Math.max(4,Math.min(40,tg.r*(1+e.deltaY*.001)));idle=0;},{passive:false});
+function size(){var w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+addEventListener('resize',size);size();
+
+/* loop */
+var clock=new THREE.Clock(),T=0,tmp=new THREE.Vector3();
+var cC=new THREE.Color(.2,.8,1),hC=new THREE.Color(1,.33,.14),sC=new THREE.Color(.5,.92,1),wC=new THREE.Color(1,.62,.28),col=new THREE.Color();
+function temp(u){if(u<.107)return .12;if(u<.33)return .12+.88*(u-.107)/.223;if(u<.5)return 1;if(u<.607)return 1-.88*(u-.5)/.107;return .12;}
+function frame(){requestAnimationFrame(frame);var dt=Math.min(clock.getDelta(),.05);T+=dt;idle+=dt;
+ /* tour */
+ if(tourOn){tourT-=dt;if(tourT<=0){tourT=6.5;tourI=(tourI+1)%6;if(tourI===0)pick('o',-1,true);else pick('s',tourI-1,true);}}
+ if(!drag&&(tourOn||idle>8)&&!reduce)tg.th+=dt*.03;
+ var k=1-Math.pow(.02,dt);['tx','ty','tz','th','ph','r'].forEach(function(p){cam[p]+=(tg[p]-cam[p])*k;});
+ camera.position.set(cam.tx+cam.r*Math.cos(cam.ph)*Math.sin(cam.th),cam.ty+cam.r*Math.sin(cam.ph),cam.tz+cam.r*Math.cos(cam.ph)*Math.cos(cam.th));
+ camera.lookAt(cam.tx,cam.ty,cam.tz);
+ /* coolant flow */
+ var sp=reduce?0:.045;
+ for(var i=0;i<CP.n;i++){var u=((i/CP.n)+T*sp)%1;loop.getPointAt(u,tmp);var j=i*3;CP.pos[j]=tmp.x+Math.sin(i*7.3)*.035;CP.pos[j+1]=tmp.y+Math.cos(i*5.1)*.035;CP.pos[j+2]=tmp.z;col.copy(cC).lerp(hC,temp(u));CP.col[j]=col.r;CP.col[j+1]=col.g;CP.col[j+2]=col.b;}
+ CP.geo.attributes.position.needsUpdate=true;CP.geo.attributes.color.needsUpdate=true;
+ /* nitrogen drift */
+ for(i=0;i<N2.n;i++){N2.pos[i*3]+=Math.sin(T*.4+i)*.002;N2.pos[i*3+1]+=Math.cos(T*.35+i*2)*.002;}N2.geo.attributes.position.needsUpdate=true;N2.geo.attributes.color.needsUpdate=true;
+ /* seawater */
+ for(i=0;i<SW.n;i++){var j3=i*3,x=SW.pos[j3],y=SW.pos[j3+1],z=SW.pos[j3+2];z+=dt*(reduce?0:1.5);
+  var dy=y-2.95,d=Math.sqrt(dy*dy+z*z);
+  if(x>-5.9&&x<5.9&&d<2.35){var f=2.38/Math.max(d,.01);y=2.95+dy*f;z*=f;}
+  var inR=(x>1.8&&x<5.6&&d<2.9);swW[i]=inR?Math.min(1,swW[i]+dt*2.2):Math.max(0,swW[i]-dt*.12);
+  y+=swW[i]*dt*.55;
+  if(z>16||y>9)resetSW(i,-16);else{SW.pos[j3]=x;SW.pos[j3+1]=y;SW.pos[j3+2]=z;}
+  col.copy(sC).lerp(wC,swW[i]);SW.col[j3]=col.r;SW.col[j3+1]=col.g;SW.col[j3+2]=col.b;}
+ SW.geo.attributes.position.needsUpdate=true;SW.geo.attributes.color.needsUpdate=true;
+ for(i=0;i<PL.n;i++){PL.pos[i*3+1]+=dt*.05;if(PL.pos[i*3+1]>14)PL.pos[i*3+1]=0;}PL.geo.attributes.position.needsUpdate=true;PL.geo.attributes.color.needsUpdate=true;
+ /* umbilical pulses */
+ for(i=0;i<UP.n;i++){um.getPointAt((i/UP.n+T*.06)%1,tmp);UP.pos[i*3]=tmp.x;UP.pos[i*3+1]=tmp.y+.2;UP.pos[i*3+2]=tmp.z;var q=i%2;UP.col[i*3]=q?1:.3;UP.col[i*3+1]=q?.75:1;UP.col[i*3+2]=q?.2:.85;}
+ UP.geo.attributes.position.needsUpdate=true;UP.geo.attributes.color.needsUpdate=true;
+ /* blinking, spinning */
+ leds.forEach(function(l){l.m.emissiveIntensity=.3+.9*(.5+.5*Math.sin(T*l.sp+l.ph));});
+ sens.forEach(function(s){s.m.emissiveIntensity=.4+.9*Math.max(0,Math.sin(T*3+s.ph));});
+ imps.forEach(function(m){m.rotation.x+=dt*9;});
+ scr.color.setHSL(.42,1,.5+.1*Math.sin(T*2));
+ hz.opacity=.1+.07*Math.sin(T*2);
+ il.intensity=1.2+.3*Math.sin(T*3);
+ if(halo.visible){hf.material.opacity=.08+.07*Math.sin(T*4);}
+ /* pins */
+ for(i=0;i<COMP.length;i++){var c=COMP[i];tmp.set(c.p[0],c.p[1],c.p[2]);if(c.loc)V.localToWorld(tmp);var s=tmp.clone().project(camera),v=s.z<1&&Math.abs(s.x)<1.1&&Math.abs(s.y)<1.1;pins[i].style.display=v?'grid':'none';pins[i].style.transform='translate('+((s.x*.5+.5)*innerWidth)+'px,'+((-s.y*.5+.5)*innerHeight)+'px)';}
+ renderer.render(scene,camera);}
+pick('o',-1,true);
+tourT=3;frame();
+})();
+</script>
+</body>
+</html>
