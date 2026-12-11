@@ -53,9 +53,13 @@ This was our first ever college project. It gave us an opportunity to explore an
 - Explore renewable energy integration.
 - Investigate practical implementation challenges.
 
-## 🚀 Live Working Model
 
-[Click here to explore the interactive underwater data center simulation](https://goelcharmi.github.io/Under-Water-AI-Data-Centers-/)
+## 🌊 Underwater Data Center – Working Model
+[🚀 Open Interactive 3D Working Model](https://goelcharmi.github.io/Under-Water-AI-Data-Centers-/)
+
+
+## ⚙️ Project Simulation
+[🔬 Click Here to Explore Project Simulation](https://goelcharmi.github.io/Under-Water-AI-Data-Centers-/Project_Stimulation.html)
 
 ---
 
